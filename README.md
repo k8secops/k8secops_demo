@@ -403,6 +403,256 @@ flux logs --kind=Kustomization --name=demo-java -n flux-system
 
 ---
 
+## Image Reconciliation — Tag Format Guide
+
+The gitops-platform pushes every built image with a structured tag. Both Flux and ArgoCD Image Updater can watch for these tags and automatically deploy the latest build. This section explains the tag format and exactly how to configure each tool.
+
+---
+
+### Tag Format Produced by gitops-platform
+
+Every image pushed by the platform follows this pattern:
+
+```
+<registry>/<app-name>:<app-name>-<branch>-<build-id>-<YYYYMMDD>-<HHMMSS>
+```
+
+| Part | Example | Description |
+|------|---------|-------------|
+| `<registry>` | `index.docker.io/k8secops` | Your Docker Hub or private registry |
+| `<app-name>` | `java` | Name you gave the app during onboarding |
+| `<branch>` | `main` | Git branch the build was triggered from |
+| `<build-id>` | `0000019f` | Zero-padded hex build counter (increments each run) |
+| `<YYYYMMDD>` | `20260628` | Build date |
+| `<HHMMSS>` | `063653` | Build time |
+
+**Full example:**
+```
+index.docker.io/k8secops/java:java-main-0000019f-20260628-063653
+```
+
+Because the tag ends with an ISO date+time (`YYYYMMDD-HHMMSS`), alphabetical sort = chronological sort — the lexicographically greatest tag is always the most recent build. Both Flux and ArgoCD exploit this.
+
+---
+
+### Flux CD — Image Automation
+
+Flux uses three resources to detect and deploy new images automatically.
+
+#### 1. Deployment YAML — add the `$imagepolicy` marker
+
+Add a comment on the `image:` line so Flux knows where to write the new tag:
+
+```yaml
+# kubernetes/deployment.yaml
+containers:
+  - name: java-inventory
+    image: k8secops/java:java-main-0000019f-20260628-063653 # {"$imagepolicy": "flux-system:demo-java"}
+```
+
+The marker format is: `# {"$imagepolicy": "<namespace>:<ImagePolicy-name>"}`
+
+#### 2. ImageRepository — watch the registry
+
+```yaml
+apiVersion: image.toolkit.fluxcd.io/v1beta2
+kind: ImageRepository
+metadata:
+  name: demo-java
+  namespace: flux-system
+spec:
+  interval: 1m
+  image: index.docker.io/k8secops/java
+  secretRef:
+    name: dockerhub-credentials   # must be type: docker-registry (not generic)
+```
+
+#### 3. ImagePolicy — select the latest tag
+
+```yaml
+apiVersion: image.toolkit.fluxcd.io/v1beta2
+kind: ImagePolicy
+metadata:
+  name: demo-java
+  namespace: flux-system
+spec:
+  imageRepositoryRef:
+    name: demo-java
+  filterTags:
+    pattern: '^java-main-[a-f0-9]+-[0-9]{8}-[0-9]{6}$'   # matches platform tag format
+  policy:
+    alphabetical:
+      order: asc     # highest alphabetical = most recent date+time = latest build
+```
+
+#### 4. ImageUpdateAutomation — commit the new tag back to git
+
+```yaml
+apiVersion: image.toolkit.fluxcd.io/v1beta2
+kind: ImageUpdateAutomation
+metadata:
+  name: demo-java
+  namespace: flux-system
+spec:
+  interval: 5m
+  sourceRef:
+    kind: GitRepository
+    name: demo-java
+  git:
+    checkout:
+      ref:
+        branch: main
+    commit:
+      author:
+        name: flux-bot
+        email: flux@yourdomain.com
+      messageTemplate: |
+        chore: update demo-java image to {{range .Updated.Images}}{{.}}{{end}}
+    push:
+      branch: main
+  update:
+    strategy: Setters
+    path: ./kubernetes      # folder containing deployment.yaml with the marker
+```
+
+#### Flux tag pattern per app
+
+| App | Pattern |
+|-----|---------|
+| go | `^go-main-[a-f0-9]+-[0-9]{8}-[0-9]{6}$` |
+| java | `^java-main-[a-f0-9]+-[0-9]{8}-[0-9]{6}$` |
+| nodejs | `^nodejs-main-[a-f0-9]+-[0-9]{8}-[0-9]{6}$` |
+
+Adjust the prefix to match your app name if you named it differently during onboarding.
+
+#### Flux reconcile flow
+
+```
+New image pushed
+    │  (within 1 min)
+    ▼
+ImageRepository scans Docker Hub → finds new tag
+    │
+    ▼
+ImagePolicy matches pattern → selects highest alphabetical tag
+    │
+    ▼
+ImageUpdateAutomation writes new tag into deployment.yaml → commits to GitHub
+    │  (within 1 min)
+    ▼
+GitRepository detects new commit
+    │
+    ▼
+Kustomization applies updated deployment → pod rolls out
+```
+
+---
+
+### ArgoCD — Image Updater
+
+ArgoCD uses the [argocd-image-updater](https://argocd-image-updater.readthedocs.io) to watch registries and update Applications automatically.
+
+#### 1. Install ArgoCD Image Updater
+
+```bash
+kubectl apply -n argocd -f \
+  https://raw.githubusercontent.com/argoproj-labs/argocd-image-updater/stable/manifests/install.yaml
+```
+
+#### 2. Create registry credentials secret
+
+```bash
+kubectl create secret docker-registry argocd-image-updater-secret \
+  --docker-server=index.docker.io \
+  --docker-username=<your-dockerhub-username> \
+  --docker-password=<your-dockerhub-token> \
+  -n argocd
+```
+
+#### 3. ArgoCD Application with image updater annotations
+
+```yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: demo-java
+  namespace: argocd
+  annotations:
+    # Tell image updater which image to watch
+    argocd-image-updater.argoproj.io/image-list: java=index.docker.io/k8secops/java
+
+    # Use digest or tag — use tag here since we have a sortable format
+    argocd-image-updater.argoproj.io/java.update-strategy: latest
+
+    # Filter to only tags matching the platform format
+    argocd-image-updater.argoproj.io/java.allow-tags: regexp:^java-main-[a-f0-9]+-[0-9]{8}-[0-9]{6}$
+
+    # How to write the update back — kustomize or helm
+    argocd-image-updater.argoproj.io/write-back-method: git
+
+    # Git branch to commit to
+    argocd-image-updater.argoproj.io/git-branch: main
+
+    # Commit message
+    argocd-image-updater.argoproj.io/java.force-update-only-on-change: "true"
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/k8secops/java
+    targetRevision: main
+    path: kubernetes
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: demo
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+```
+
+#### 4. Git write-back credentials for ArgoCD
+
+ArgoCD Image Updater needs write access to commit updated image tags back to git:
+
+```bash
+kubectl create secret generic git-creds \
+  --from-literal=username=<github-username> \
+  --from-literal=password=<github-pat> \
+  -n argocd
+
+# Reference it in the Application
+kubectl annotate application demo-java -n argocd \
+  argocd-image-updater.argoproj.io/write-back-target="kustomization"
+```
+
+#### ArgoCD tag strategy options
+
+| Strategy | Annotation value | Use when |
+|----------|-----------------|----------|
+| Latest alphabetical | `latest` | Platform tags (date+time suffix sorts correctly) |
+| Semver | `semver` | If you tag images as `v1.2.3` |
+| Digest | `digest` | Pin to exact SHA256 digest |
+| Name-ascending | `name-ascending` | Same as latest for sortable tag formats |
+
+For the gitops-platform tag format, use **`latest`** with the `allow-tags` regexp filter — this picks the most recent by alphabetical sort, which equals chronological order.
+
+---
+
+### Flux vs ArgoCD Image Updater — Quick Comparison
+
+| | Flux | ArgoCD Image Updater |
+|--|------|----------------------|
+| Marker in deployment | `# {"$imagepolicy": "..."}` comment | No marker needed — uses annotations on Application |
+| Tag selection | `ImagePolicy` with `filterTags.pattern` | `allow-tags` annotation with regexp |
+| Sort strategy | `alphabetical: order: asc` | `update-strategy: latest` |
+| Write-back | `ImageUpdateAutomation` commits to git | Image Updater commits to git |
+| Registry secret type | `docker-registry` | `docker-registry` |
+| Scan interval | Configurable (`interval: 1m`) | Configurable (default 2m) |
+
+Both tools commit the updated tag back to git so the cluster state is always reflected in source control.
+
+---
+
 ## Detailed Testing Guide
 
 See [TESTING.md](TESTING.md) for the full step-by-step walkthrough including onboarding screenshots, pipeline stage explanations, and Flux automation verification.
