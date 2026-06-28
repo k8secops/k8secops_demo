@@ -1,0 +1,18 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - gitrepository-go.yaml
+  - gitrepository-java.yaml
+  - gitrepository-nodejs.yaml
+  - kustomization-go.yaml
+  - kustomization-java.yaml
+  - kustomization-nodejs.yaml
+  - imagerepository-go.yaml
+  - imagerepository-java.yaml
+  - imagerepository-nodejs.yaml
+  - imagepolicy-go.yaml
+  - imagepolicy-java.yaml
+  - imagepolicy-nodejs.yaml
+  - imageupdateautomation-go.yaml
+  - imageupdateautomation-java.yaml
+  - imageupdateautomation-nodejs.yaml

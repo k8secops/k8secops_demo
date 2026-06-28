@@ -1,0 +1,25 @@
+apiVersion: image.toolkit.fluxcd.io/v1beta2
+kind: ImageUpdateAutomation
+metadata:
+  name: demo-nodejs
+  namespace: flux-system
+spec:
+  interval: 5m
+  sourceRef:
+    kind: GitRepository
+    name: demo-nodejs
+  git:
+    checkout:
+      ref:
+        branch: main
+    commit:
+      author:
+        name: flux-bot
+        email: flux@k8secops.io
+      messageTemplate: |
+        chore: update demo-nodejs image to {{range .Updated.Images}}{{.}}{{end}}
+    push:
+      branch: main
+  update:
+    strategy: Setters
+    path: ./kubernetes

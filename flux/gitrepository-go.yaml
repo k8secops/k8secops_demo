@@ -1,0 +1,12 @@
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata:
+  name: demo-go
+  namespace: flux-system
+spec:
+  interval: 1m
+  url: https://github.com/k8secops/go
+  ref:
+    branch: main
+  secretRef:
+    name: github-credentials
