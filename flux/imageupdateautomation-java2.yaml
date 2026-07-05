@@ -1,0 +1,25 @@
+apiVersion: image.toolkit.fluxcd.io/v1beta2
+kind: ImageUpdateAutomation
+metadata:
+  name: demo-java2
+  namespace: flux-system
+spec:
+  interval: 5m
+  sourceRef:
+    kind: GitRepository
+    name: demo-java2
+  git:
+    checkout:
+      ref:
+        branch: main
+    commit:
+      author:
+        name: flux-bot
+        email: flux@k8secops.io
+      messageTemplate: |
+        chore: update demo-java2 image to {{range .Updated.Images}}{{.}}{{end}}
+    push:
+      branch: main
+  update:
+    strategy: Setters
+    path: ./kubernetes

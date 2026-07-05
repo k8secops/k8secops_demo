@@ -1,0 +1,13 @@
+apiVersion: image.toolkit.fluxcd.io/v1beta2
+kind: ImagePolicy
+metadata:
+  name: demo-java2
+  namespace: flux-system
+spec:
+  imageRepositoryRef:
+    name: demo-java2
+  filterTags:
+    pattern: '^java2-main-[a-f0-9]+-[0-9]{8}-[0-9]{6}$'
+  policy:
+    alphabetical:
+      order: asc

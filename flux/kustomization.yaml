@@ -3,16 +3,21 @@ kind: Kustomization
 resources:
   - gitrepository-go.yaml
   - gitrepository-java.yaml
+  - gitrepository-java2.yaml
   - gitrepository-nodejs.yaml
   - kustomization-go.yaml
   - kustomization-java.yaml
+  - kustomization-java2.yaml
   - kustomization-nodejs.yaml
   - imagerepository-go.yaml
   - imagerepository-java.yaml
+  - imagerepository-java2.yaml
   - imagerepository-nodejs.yaml
   - imagepolicy-go.yaml
   - imagepolicy-java.yaml
+  - imagepolicy-java2.yaml
   - imagepolicy-nodejs.yaml
   - imageupdateautomation-go.yaml
   - imageupdateautomation-java.yaml
+  - imageupdateautomation-java2.yaml
   - imageupdateautomation-nodejs.yaml

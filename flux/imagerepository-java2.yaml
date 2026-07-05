@@ -1,0 +1,10 @@
+apiVersion: image.toolkit.fluxcd.io/v1beta2
+kind: ImageRepository
+metadata:
+  name: demo-java2
+  namespace: flux-system
+spec:
+  interval: 1m
+  image: index.docker.io/k8secops/java2
+  secretRef:
+    name: dockerhub-credentials
