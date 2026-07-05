@@ -37,7 +37,16 @@ This demo uses 5 repositories working together:
 - **Tests:** 8 Jest tests covering all routes
 - **Kubernetes manifests:** `kubernetes/` folder inside the repo
 
-### 4. [`k8secops/k8secops_demo`](https://github.com/k8secops/k8secops_demo) — This Repo (Starting Point)
+### 4. [`k8secops/java2`](https://github.com/k8secops/java2) — Secret Propagation Demo
+
+- **Language:** Java 21, plain JDK `HttpServer` (no framework, no dependencies)
+- **What it does:** Serves a page reading `My name is <NAME> and my password is <PASSWORD>` — the values are baked into the jar at **build time** via Maven resource filtering (`${env.NAME}`/`${env.PASSWORD}`), fed by a `NAME`/`PASSWORD` Secret Manager credential (Build section) configured in the platform. Retriggering the pipeline after changing those secret values produces a fresh image with the new values embedded — a live demonstration of secrets propagating from the platform's Secret Manager into a built artifact.
+- **Port:** 8080 (ClusterIP — internal only)
+- **Tests:** 1 unit test (coverage threshold should be set to `0` when onboarding — this is a minimal demo app, not a coverage showcase)
+- **Kubernetes manifests:** `kubernetes/` folder inside the repo
+- Standalone demo — doesn't integrate with the Go/Java/Node.js dashboard below; see [Bonus Demo — Secret Propagation](#bonus-demo--secret-propagation-java2) for onboarding steps.
+
+### 5. [`k8secops/k8secops_demo`](https://github.com/k8secops/k8secops_demo) — This Repo (Starting Point)
 - **What it does:** Install script, all documentation, and Flux CD configuration
 - **`install.sh`** — one-command setup that installs Flux and deploys all 3 apps
 - **`flux/`** — all Flux YAML resources (GitRepository, Kustomization, ImageRepository, ImagePolicy, ImageUpdateAutomation) for all 3 apps
@@ -247,6 +256,55 @@ You should see:
 - Inventory table from the Java service
 - Orders table from the Java service
 - **Place Demo Order** button — click it to create a live order
+
+---
+
+## Bonus Demo — Secret Propagation (java2)
+
+A small standalone app demonstrating how a secret configured in the platform's **Secret Manager** propagates into a built artifact. Not part of the Go/Java/Node.js dashboard above.
+
+### Step 1 — Onboard java2
+
+| Field | Value |
+|-------|-------|
+| App name | `java2` |
+| Git URL | `https://github.com/k8secops/java2` |
+| Branch | `main` |
+| Language | Java |
+| Java version | `21` |
+| Build file | `pom.xml` |
+| Dockerfile | `Dockerfile` |
+| Build context | `.` |
+| Coverage threshold | `0` |
+| Image name | `<your-dockerhub-username>/java2` |
+
+### Step 2 — Add the Secret Manager credentials
+
+In the onboarding wizard's **🔐 Secret Manager** section, add two rows under **Build**:
+
+| Name | Delivery mode | Output shape | Env var name | Value |
+|------|---------------|--------------|--------------|-------|
+| `app-name` | Variable (env var) | Single value | `NAME` | whatever name you want displayed |
+| `app-password` | Variable (env var) | Single value | `PASSWORD` | whatever password you want displayed |
+
+### Step 3 — Trigger, approve, deploy
+
+Trigger the pipeline, approve the human gate, then apply `kubernetes/` (via Flux or `kubectl apply -k kubernetes/`). Port-forward and check:
+
+```bash
+kubectl port-forward -n demo svc/java2 8080:8080
+curl http://localhost:8080/
+# My name is <NAME> and my password is <PASSWORD>
+```
+
+### Step 4 — Prove propagation
+
+Edit the app in the platform UI, change the `NAME`/`PASSWORD` secret values, retrigger the pipeline. Once the new image rolls out:
+
+```bash
+curl http://localhost:8080/
+# Now shows the new values — proving they were baked in fresh from Secret Manager
+```
 
 ---
 
@@ -521,6 +579,7 @@ spec:
 |-----|---------|
 | go | `^go-main-[a-f0-9]+-[0-9]{8}-[0-9]{6}$` |
 | java | `^java-main-[a-f0-9]+-[0-9]{8}-[0-9]{6}$` |
+| java2 | `^java2-main-[a-f0-9]+-[0-9]{8}-[0-9]{6}$` |
 | nodejs | `^nodejs-main-[a-f0-9]+-[0-9]{8}-[0-9]{6}$` |
 
 Adjust the prefix to match your app name if you named it differently during onboarding.
